@@ -1,7 +1,7 @@
-#!/bin/sh
+#!/bin/bash
+set -euo pipefail
 set -x
 
-```
 # Module: Pipeline for segmenting infant brain images on Flywheel
 # Author: Chiara Casella, Niall Bourke
 
@@ -37,7 +37,6 @@ set -x
 # clean up intermediate files - I have saved final files to $OUTPUT_DIR, and intermediate files to $WORK_DIR
 # slicer bet & segmentations in native space (-A) - added these too
 
-```
 
 # Initialise the FSL environment
 . ${FSLDIR}/etc/fslconf/fsl.sh
@@ -105,32 +104,51 @@ sleep 3
 
 # Register native BET image to template brain
 echo "Registering native BET image to template brain"
-echo -e "\n Run SyN registration"
+export ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS=1
+export ANTS_RANDOM_SEED=1234
 
-#antsRegistrationSyN.sh -d 3 -t 's' -f ${template} -m ${native_bet_image} -j 1 -p 'f' -o ${WORK_DIR}/bet_ -n 4
+# Rigid + Affine registration with the validated ULF settings
+ants antsRegistration -d 3 --float 1 \
+  --random-seed 1234 \
+  --output "[${WORK_DIR}/affine_,${WORK_DIR}/affine_Warped.nii.gz]" \     ######save this in output dir
+  --use-histogram-matching 0 \
+  --winsorize-image-intensities '[0.005,0.995]' \
+  --initial-moving-transform "[${template},${native_bet_image},1]" \
+  --interpolation Linear \
+  --transform 'Rigid[0.1]' \
+    --metric "MI[${template},${native_bet_image},1,48,Regular,0.5]" \
+    --convergence '[1200x1000x500x250,1e-6,10]' \
+    --shrink-factors 8x4x2x1 \
+    --smoothing-sigmas 3x2x1x0mm \
+  --transform 'Affine[0.05]' \
+    --metric "MI[${template},${native_bet_image},1,48,Regular,0.5]" \
+    --convergence '[1000x1000x500x250,1e-6,10]' \
+    --shrink-factors 8x4x2x1 \
+    --smoothing-sigmas 3x2x1x0mm \
+  --write-composite-transform 0
 
-#Optimized registration step
-ants antsRegistration -d 3 --float 1 \ 
---output [${WORK_DIR}/bet_,${WORK_DIR}/bet_Warped.nii.gz] \ 
---use-histogram-matching 1 \ 
---initial-moving-transform [${template},${native_bet_image},1] \ 
---transform Rigid[0.1] \ 
---metric MI[${template},${native_bet_image},1,64,Regular,0.25] \ 
---convergence [1000x1000x500x250,1e-6,10] \ 
---shrink-factors 8x6x4x2 \ 
---smoothing-sigmas 4x3x2x1mm \ 
---transform Affine[0.1] \ 
---metric MI[${template},${native_bet_image},1,64,Regular,0.25] \ 
---convergence [1000x1000x500x250,1e-6,10] \ 
---shrink-factors 8x6x4x2 \ 
---smoothing-sigmas 4x3x2x1mm \ 
---transform SyN[0.1, 3, 0] \ 
---metric CC[${template},${native_bet_image},1,4] \ 
---convergence [100x100x70x50,1e-6,10] \ 
---shrink-factors 6x4x2x1 \ 
---smoothing-sigmas 3x2x1x0mm \ 
---masks [${template_mask},${native_brain_mask}] \ 
---interpolation BSpline
+# SyN starts automatically using the estimated affine transform
+ants antsRegistration -d 3 --float 1 \
+  --random-seed 1234 \
+  --output "[${WORK_DIR}/syn_,${WORK_DIR}/syn_Warped.nii.gz]" \    ######save this in output dir
+  --use-histogram-matching 0 \
+  --winsorize-image-intensities '[0.005,0.995]' \
+  --initial-moving-transform "${WORK_DIR}/affine_0GenericAffine.mat" \
+  --interpolation Linear \
+  --transform 'SyN[0.1,3,0]' \
+    --metric "CC[${template},${native_bet_image},1,4]" \
+    --convergence '[100x70x50x20,1e-6,10]' \
+    --shrink-factors 6x4x2x1 \
+    --smoothing-sigmas 3x2x1x0mm \
+  --masks "[${template_mask},${native_brain_mask}]" \
+  --write-composite-transform 1
+
+# Ensure outputs were generated before transforming spatial priors
+for required in "${WORK_DIR}/affine_0GenericAffine.mat" \
+                "${WORK_DIR}/syn_Composite.h5" \
+                "${WORK_DIR}/syn_InverseComposite.h5"; do
+  test -s "$required"
+done
 
 sync
 sleep 3
@@ -138,10 +156,8 @@ echo "antsRegistrationSyN done"
 echo "***"
 
 echo -e "\n --- Step 2: Apply registration to segmentation priors --- "
-# Get the affine and warp files from the registration
-AFFINE_TRANSFORM=$(ls ${WORK_DIR}/bet*GenericAffine.mat)
-WARP=$(ls ${WORK_DIR}/bet*Warp.nii.gz)
-INVERSE_WARP=$(ls ${WORK_DIR}/bet*InverseWarp.nii.gz)
+# Inverse composite contains affine and SyN transforms
+INVERSE_WARP="${WORK_DIR}/syn_InverseComposite.h5"
 
 # Transform priors (template space) to each subject's native space
 echo "Transforming priors to native space for segmentation"
@@ -156,7 +172,7 @@ item_name=$(basename "$item" .nii.gz)
 output_prior="${item_name}.nii.gz"
 echo "*** Transforming ${item} ***"
 echo "*** Output: ${WORK_DIR}/"${output_prior}" ***"
-antsApplyTransforms -d 3 -i "${item}" -r ${native_bet_image} -o ${WORK_DIR}/"${output_prior}" -t ["$AFFINE_TRANSFORM",1] -t "${INVERSE_WARP}" 
+antsApplyTransforms -d 3 -i "${item}" -r ${native_bet_image} -o ${WORK_DIR}/"${output_prior}" -t "${INVERSE_WARP}" 
 sync
 echo "$item_name transformed and saved to ${output_prior}"
 done
@@ -174,7 +190,7 @@ items=(
 for item in "${items[@]}"; do
   item_name=$(basename "$item" .nii.gz)
   output_mask="${item_name}.nii.gz"
-  if antsApplyTransforms -d 3 -i "${item}" -r ${native_bet_image} -o ${WORK_DIR}/"${output_mask}" -n NearestNeighbor -t ["$AFFINE_TRANSFORM",1] -t "${INVERSE_WARP}"; then
+  if antsApplyTransforms -d 3 -i "${item}" -r ${native_bet_image} -o ${WORK_DIR}/"${output_mask}" -n NearestNeighbor -t "${INVERSE_WARP}"; then
     echo "*** Transforming ${item} ***"
     echo "*** Output: ${WORK_DIR}/"${output_mask}" ***"
   else
@@ -189,12 +205,14 @@ echo -e "\n --- Step 3: Segmenting images --- "
 fslmaths ${native_brain_mask} -dilM -dilM ${WORK_DIR}/native_brain_mask_dil.nii.gz
 sync
 antsAtroposN4.sh -d 3 \
--a ${input_file} \
--x ${WORK_DIR}/native_brain_mask_dil.nii.gz \
--p ${WORK_DIR}/prior%d_scale.nii.gz -c 3 -y 1 -y 2 \
--w 0.3 
--r '[0.4,1x1x1]' \
--o ${WORK_DIR}/ants_atropos_
+  -a "${input_file_DN}" \
+  -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
+  -p "${WORK_DIR}/prior%d_scale.nii.gz" \
+  -c 3 -y 1 -y 2 \
+  -w 0.3 \
+  -r '[0.4,1x1x1]' \
+  -g 0 -u 0 \
+  -o "${WORK_DIR}/ants_atropos_"
 sync
 echo -e "\n Past Atropos segmentation step "
 
@@ -211,7 +229,7 @@ echo -e "\n --- Step 4: Hello MDR, time to refine segmentations --- "
 fslmaths ${Posterior2} -mul ${WORK_DIR}/ventricles_mask_0p55mm.nii.gz ${WORK_DIR}/ventricles_mask_mul
 fslmerge -t ${WORK_DIR}/merged_priors.nii.gz ${Posterior1} ${Posterior2} ${WORK_DIR}/ventricles_mask_mul.nii.gz ${Posterior3}
 sync
-fslmaths ${WORK_DIR}/merged_priors.nii.gz -Tmean -mul $(fslval ${WORK_DIR}/merged_priors.nii.gz dim4) ${WORK_DIR}/merged_priors_Tsum
+fslmaths ${WORK_DIR}/merged_priors.nii.gz -Tmean -mul 4 ${WORK_DIR}/merged_priors_Tsum
 fslmaths ${WORK_DIR}/merged_priors_Tsum.nii.gz -thr 1.1 -bin ${WORK_DIR}/subtractmask
 fslmaths ${Posterior2} -mul ${WORK_DIR}/subtractmask ${WORK_DIR}/ventricles
 fslmaths ${Posterior2} -sub ${WORK_DIR}/ventricles.nii.gz ${WORK_DIR}/csf
@@ -317,7 +335,7 @@ atlas=${WORK_DIR}/Final_segmentation_atlas_with_callosum.nii.gz
             supratentorial_tissue=$(echo "$supratentorial_general + $left_thalamus + $left_caudate + $left_putamen + $left_globus_pallidus + $right_thalamus + $right_caudate + $right_putamen + $right_globus_pallidus + $posterior_callosum + $mid_posterior_callosum + $central_callosum + $mid_anterior_callosum + $anterior_callosum" | bc)
 
             # Calculate ICV
-            icv=$(echo "$supratentorial_tissue + $supratentorial_csf + $cerebellum + $cerebellum_csf + $brainstem + $brainstem_csf" | bc)
+            icv=$(echo "$supratentorial_tissue + $supratentorial_csf + $ventricles + $cerebellum + $cerebellum_csf + $brainstem + $brainstem_csf" | bc)
 
 
 echo "$age $supratentorial_tissue $supratentorial_csf $ventricles $cerebellum $cerebellum_csf $brainstem $brainstem_csf $left_thalamus $left_caudate $left_putamen $left_globus_pallidus $right_thalamus $right_caudate $right_putamen $right_globus_pallidus $posterior_callosum $mid_posterior_callosum $central_callosum $mid_anterior_callosum $anterior_callosum $icv" >> "$output_csv"
