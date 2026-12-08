@@ -104,13 +104,13 @@ sleep 3
 
 # Register native BET image to template brain
 echo "Registering native BET image to template brain"
-export ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS=1
+#export ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS=4
 export ANTS_RANDOM_SEED=1234
 
 # Rigid + Affine registration with the validated ULF settings
-ants antsRegistration -d 3 --float 1 \
+antsRegistration -d 3 --float 1 \
   --random-seed 1234 \
-  --output "[${WORK_DIR}/affine_,${WORK_DIR}/affine_Warped.nii.gz]" \     
+  --output "[${WORK_DIR}/affine_,${WORK_DIR}/affine_Warped.nii.gz]" \
   --use-histogram-matching 0 \
   --winsorize-image-intensities '[0.005,0.995]' \
   --initial-moving-transform "[${template},${native_bet_image},1]" \
@@ -128,9 +128,9 @@ ants antsRegistration -d 3 --float 1 \
   --write-composite-transform 0
 
 # SyN starts automatically using the estimated affine transform
-ants antsRegistration -d 3 --float 1 \
+antsRegistration -d 3 --float 1 \
   --random-seed 1234 \
-  --output "[${WORK_DIR}/syn_,${WORK_DIR}/syn_Warped.nii.gz]" \   
+  --output "[${WORK_DIR}/syn_,${WORK_DIR}/syn_Warped.nii.gz]" \
   --use-histogram-matching 0 \
   --winsorize-image-intensities '[0.005,0.995]' \
   --initial-moving-transform "${WORK_DIR}/affine_0GenericAffine.mat" \
@@ -149,6 +149,13 @@ for required in "${WORK_DIR}/affine_0GenericAffine.mat" \
                 "${WORK_DIR}/syn_InverseComposite.h5"; do
   test -s "$required"
 done
+
+# Save registration outputs to a zip in the output dir (downstream steps read them from WORK_DIR)
+rm -f "${OUTPUT_DIR}/registration_outputs.zip"
+zip -j "${OUTPUT_DIR}/registration_outputs.zip" \
+   "${WORK_DIR}/affine_Warped.nii.gz" "${WORK_DIR}/syn_Warped.nii.gz" \
+   "${WORK_DIR}/affine_0GenericAffine.mat" "${WORK_DIR}/syn_Composite.h5" \
+   "${WORK_DIR}/syn_InverseComposite.h5"
 
 sync
 sleep 3
@@ -535,10 +542,9 @@ atlas=${WORK_DIR}/Final_segmentation_atlas_with_callosum.nii.gz
             anterior_callosum=$(fslstats ${atlas} -l 11.5 -u 12.5 -V | awk '{print $2}')
 
             # Calculate supratentorial tissue volume (include all relevant regions)
-            supratentorial_tissue=$(echo "$supratentorial_general + $left_thalamus + $left_caudate + $left_putamen + $left_globus_pallidus + $right_thalamus + $right_caudate + $right_putamen + $right_globus_pallidus + $posterior_callosum + $mid_posterior_callosum + $central_callosum + $mid_anterior_callosum + $anterior_callosum" | bc)
-
+            supratentorial_tissue=$(awk "BEGIN {print $supratentorial_general + $left_thalamus + $left_caudate + $left_putamen + $left_globus_pallidus + $right_thalamus + $right_caudate + $right_putamen + $right_globus_pallidus + $posterior_callosum + $mid_posterior_callosum + $central_callosum + $mid_anterior_callosum + $anterior_callosum}")
             # Calculate ICV
-            icv=$(echo "$supratentorial_tissue + $supratentorial_csf + $ventricles + $cerebellum + $cerebellum_csf + $brainstem + $brainstem_csf" | bc)
+            icv=$(awk "BEGIN {print $supratentorial_tissue + $supratentorial_csf + $ventricles + $cerebellum + $cerebellum_csf + $brainstem + $brainstem_csf}")
 
 
 echo "$age $supratentorial_tissue $supratentorial_csf $ventricles $cerebellum $cerebellum_csf $brainstem $brainstem_csf $left_thalamus $left_caudate $left_putamen $left_globus_pallidus $right_thalamus $right_caudate $right_putamen $right_globus_pallidus $posterior_callosum $mid_posterior_callosum $central_callosum $mid_anterior_callosum $anterior_callosum $icv" >> "$output_csv"

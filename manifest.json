@@ -40,7 +40,7 @@
     },
     "gear-builder": {
       "category": "analysis",
-      "image": "flywheel/minimorph:1.0.20"
+      "image": "flywheel/minimorph:2.0.24"
     },
     "kcl-app-binary": "app/main.sh",
     "kcl-app-modalities": [
@@ -62,31 +62,33 @@
   },
   "description": "This script is designed to run the ANTs pipeline for segmenting infant brain images on Flywheel. The pipeline consists of the following steps: \n 1. Register segmentation priors (tissue and CSF) and segmentation masks (ventricles, subcortical GM and collosal segments) to native space via an age-specific template \n 2. Segment the input image in template space using ANTs Atropos and fsl. *Templates included up to 24 months of age*",
   "environment": {
+    "ANTSPATH": "/opt/conda/bin",
     "CONDA_DIR": "/opt/conda",
     "FLYWHEEL": "/flywheel/v0",
-    "OS": "Linux",
-    "SUBJECTS_DIR": "/usr/local/freesurfer/subjects",
-    "FSLDIR": "/opt/conda",
-    "MNI_DIR": "/usr/local/freesurfer/mni",
+    "FMRI_ANALYSIS_DIR": "/usr/local/freesurfer/fsfast",
+    "FREESURFER": "/usr/local/freesurfer",
+    "FREESURFER_HOME": "/usr/local/freesurfer",
     "FSFAST_HOME": "/usr/local/freesurfer/fsfast",
     "FSF_OUTPUT_FORMAT": "nii.gz",
-    "container": "oci",
-    "LOCAL_DIR": "/usr/local/freesurfer/local",
-    "FMRI_ANALYSIS_DIR": "/usr/local/freesurfer/fsfast",
-    "PWD": "/flywheel/v0",
-    "FUNCTIONALS_DIR": "/usr/local/freesurfer/sessions",
-    "FREESURFER_HOME": "/usr/local/freesurfer",
-    "MNI_PERL5LIB": "/usr/local/freesurfer/mni/share/perl5",
-    "MINC_BIN_DIR": "/usr/local/freesurfer/mni/bin",
-    "PERL5LIB": "/usr/local/freesurfer/mni/share/perl5",
-    "SHLVL": "1",
+    "FSLDIR": "/opt/conda",
+    "FSLOUTPUTTYPE": "NIFTI_GZ",
     "FS_OVERRIDE": "0",
-    "PATH": "/opt/conda/bin:/usr/local/freesurfer/bin:/usr/local/freesurfer/fsfast/bin:/usr/local/freesurfer/tktools:/usr/local/freesurfer/mni/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "FUNCTIONALS_DIR": "/usr/local/freesurfer/sessions",
+    "LOCAL_DIR": "/usr/local/freesurfer/local",
+    "MINC_BIN_DIR": "/usr/local/freesurfer/mni/bin",
     "MINC_LIB_DIR": "/usr/local/freesurfer/mni/lib",
     "MNI_DATAPATH": "/usr/local/freesurfer/mni/data",
-    "FREESURFER": "/usr/local/freesurfer",
+    "MNI_DIR": "/usr/local/freesurfer/mni",
+    "MNI_PERL5LIB": "/usr/local/freesurfer/mni/share/perl5",
+    "OS": "Linux",
+    "PATH": "/opt/conda/bin:/opt/conda/bin:/usr/local/freesurfer/bin:/usr/local/freesurfer/fsfast/bin:/usr/local/freesurfer/tktools:/usr/local/freesurfer/mni/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "PERL5LIB": "/usr/local/freesurfer/mni/share/perl5",
+    "PWD": "/flywheel/v0",
+    "PYTHONPATH": "/flywheel/v0:",
+    "SHLVL": "0",
+    "SUBJECTS_DIR": "/usr/local/freesurfer/subjects",
     "_": "/usr/bin/printenv",
-    "PYTHONPATH": "/flywheel/v0:"
+    "container": "oci"
   },
   "inputs": {
     "api-key": {
@@ -105,5 +107,5 @@
   "name": "minimorph",
   "source": "https://github.com/UNITY-Physics/fw-minimorph",
   "url": "https://github.com/UNITY-Physics/fw-minimorph",
-  "version": "1.0.20"
+  "version": "2.0.24"
 }

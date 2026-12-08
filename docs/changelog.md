@@ -1,4 +1,10 @@
 # Changelog
+7/12/2026:
+v2.0.22
+- Improve registration
+
+v1.0.2:
+- Version 2:
 
 18/12/2024
 Version 1.0.1
