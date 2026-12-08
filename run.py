@@ -26,7 +26,7 @@ def main(context: GearToolkitContext) -> None:
     
     print("running main.sh...")
     # Set the command to be executed
-    command = "/flywheel/v0/app/main.sh"
+    command = "bash /flywheel/v0/app/main.sh"
     # Add the input path and age to the command
     command = f"{command} {input_path} {age}"
     # Execute the command
