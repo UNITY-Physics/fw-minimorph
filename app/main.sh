@@ -215,7 +215,7 @@ sync
 echo "Starting AtroposN4: $(date)"
 
 antsAtroposN4.sh -d 3 \
-  -a "${input_file_DN}" \
+  -a "${input_file}" \
   -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
   -p "${WORK_DIR}/prior%d_scale.nii.gz" \
   -c 3 -y 1 \
