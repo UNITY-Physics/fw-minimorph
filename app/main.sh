@@ -208,214 +208,21 @@ for item in "${items[@]}"; do
 done
 
 # Run Atropos
-#echo -e "\n --- Step 3: Segmenting images --- "
-#fslmaths ${native_brain_mask} -dilM -dilM ${WORK_DIR}/native_brain_mask_dil.nii.gz
-#sync
-#antsAtroposN4.sh -d 3 \
-#  -a "${input_file_DN}" \
-#  -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
-#  -p "${WORK_DIR}/prior%d_scale.nii.gz" \
-#  -c 3 -y 1 -y 2 \
-#  -w 0.3 \
-#  -r '[0.4,1x1x1]' \
-#  -g 0 -u 0 \
-#  -o "${WORK_DIR}/ants_atropos_"
-#sync
-#echo -e "\n Past Atropos segmentation step "
-
-#sleep 3
-
-# Run Atropos
 echo -e "\n --- Step 3: Segmenting images --- "
-fslmaths ${native_brain_mask} -dilM -dilM ${WORK_DIR}/native_brain_mask_dil.nii.gz
+fslmaths ${native_brain_mask} -dilM ${WORK_DIR}/native_brain_mask_dil.nii.gz
 sync
 
-# Conditional cropping for large image matrices
-CROP_THRESHOLD=10000000
-CROP_MARGIN_MM=5
-CROP_ENABLED=0
-
-DIM1=$(fslval "${input_file_DN}" dim1)
-DIM2=$(fslval "${input_file_DN}" dim2)
-DIM3=$(fslval "${input_file_DN}" dim3)
-
-NVOX=$((DIM1 * DIM2 * DIM3))
-
-echo "Original matrix: ${DIM1} x ${DIM2} x ${DIM3}"
-echo "Original voxel count: ${NVOX}"
-
-# Default Atropos inputs (unchanged for standard ULF images)
-ATROPOS_IMAGE="${input_file_DN}"
-ATROPOS_MASK="${WORK_DIR}/native_brain_mask_dil.nii.gz"
-ATROPOS_PRIORS="${WORK_DIR}/prior%d_scale.nii.gz"
-ATROPOS_PREFIX="${WORK_DIR}/ants_atropos_"
-
-if (( NVOX >= CROP_THRESHOLD )); then
-
-    CROP_ENABLED=1
-    CROP_DIR="${WORK_DIR}/atropos_cropped"
-    mkdir -p "${CROP_DIR}"
-
-    echo "Large image matrix detected: conditional cropping enabled"
-
-    # Check that the dilated mask is not empty
-    MASK_VOXELS=$(fslstats "${ATROPOS_MASK}" -V | awk '{print $1}')
-
-    if (( MASK_VOXELS == 0 )); then
-        echo "ERROR: Dilated brain mask is empty"
-        exit 1
-    fi
-
-    # Extract bounding box of dilated brain mask
-    read -r XMIN XSIZE YMIN YSIZE ZMIN ZSIZE TMIN TSIZE \
-        <<< "$(fslstats "${ATROPOS_MASK}" -w)"
-
-    # Extract native voxel dimensions
-    PIXDIM1=$(fslval "${input_file_DN}" pixdim1)
-    PIXDIM2=$(fslval "${input_file_DN}" pixdim2)
-    PIXDIM3=$(fslval "${input_file_DN}" pixdim3)
-
-    # Convert physical margin to voxels, rounding up
-    margin_voxels() {
-        awk -v margin="${CROP_MARGIN_MM}" -v spacing="$1" \
-            'BEGIN {
-                v = margin / spacing
-                print int(v) + (v > int(v))
-            }'
-    }
-
-    MX=$(margin_voxels "${PIXDIM1}")
-    MY=$(margin_voxels "${PIXDIM2}")
-    MZ=$(margin_voxels "${PIXDIM3}")
-
-    # Calculate bounding box including margin
-    XSTART=$((XMIN - MX))
-    YSTART=$((YMIN - MY))
-    ZSTART=$((ZMIN - MZ))
-
-    XEND=$((XMIN + XSIZE + MX))
-    YEND=$((YMIN + YSIZE + MY))
-    ZEND=$((ZMIN + ZSIZE + MZ))
-
-    # Restrict cropping to original image boundaries
-    if (( XSTART < 0 )); then XSTART=0; fi
-    if (( YSTART < 0 )); then YSTART=0; fi
-    if (( ZSTART < 0 )); then ZSTART=0; fi
-
-    if (( XEND > DIM1 )); then XEND=${DIM1}; fi
-    if (( YEND > DIM2 )); then YEND=${DIM2}; fi
-    if (( ZEND > DIM3 )); then ZEND=${DIM3}; fi
-
-    # Cropped matrix dimensions
-    CX=$((XEND - XSTART))
-    CY=$((YEND - YSTART))
-    CZ=$((ZEND - ZSTART))
-
-    CROPPED_NVOX=$((CX * CY * CZ))
-
-    echo "Cropping margin: ${CROP_MARGIN_MM} mm"
-    echo "Cropping start: ${XSTART} ${YSTART} ${ZSTART}"
-    echo "Cropped matrix: ${CX} x ${CY} x ${CZ}"
-    echo "Cropped voxel count: ${CROPPED_NVOX}"
-
-    awk -v original="${NVOX}" -v cropped="${CROPPED_NVOX}" \
-        'BEGIN {
-            printf "Matrix reduction: %.2f%%\n",
-            100 * (1 - cropped / original)
-        }'
-
-    # Apply identical cropping to all Atropos inputs
-    crop_image() {
-        fslroi "$1" "$2" \
-            "${XSTART}" "${CX}" \
-            "${YSTART}" "${CY}" \
-            "${ZSTART}" "${CZ}"
-    }
-
-    # Crop denoised anatomical image
-    crop_image \
-        "${input_file_DN}" \
-        "${CROP_DIR}/DN.nii.gz"
-
-    # Crop dilated brain mask
-    crop_image \
-        "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
-        "${CROP_DIR}/native_brain_mask_dil.nii.gz"
-
-    # Crop spatial priors
-    for i in 1 2 3; do
-        crop_image \
-            "${WORK_DIR}/prior${i}_scale.nii.gz" \
-            "${CROP_DIR}/prior${i}_scale.nii.gz"
-    done
-
-    # Verify that all mask voxels have been retained
-    CROPPED_MASK_VOXELS=$(
-        fslstats "${CROP_DIR}/native_brain_mask_dil.nii.gz" \
-            -V | awk '{print $1}'
-    )
-
-    if [[ "${MASK_VOXELS}" != "${CROPPED_MASK_VOXELS}" ]]; then
-        echo "ERROR: Brain mask voxel count changed after cropping"
-        exit 1
-    fi
-
-    echo "QC passed: all brain mask voxels retained"
-
-    # Update Atropos input paths
-    ATROPOS_IMAGE="${CROP_DIR}/DN.nii.gz"
-    ATROPOS_MASK="${CROP_DIR}/native_brain_mask_dil.nii.gz"
-    ATROPOS_PRIORS="${CROP_DIR}/prior%d_scale.nii.gz"
-    ATROPOS_PREFIX="${CROP_DIR}/ants_atropos_"
-
-else
-
-    echo "Standard image matrix: cropping disabled"
-    echo "Using original segmentation workflow"
-
-fi
-
-# Run AtroposN4 with original segmentation parameters
 echo "Starting AtroposN4: $(date)"
 
 antsAtroposN4.sh -d 3 \
-  -a "${ATROPOS_IMAGE}" \
-  -x "${ATROPOS_MASK}" \
-  -p "${ATROPOS_PRIORS}" \
-  -c 3 -y 1 -y 2 \
+  -a "${input_file_DN}" \
+  -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
+  -p "${WORK_DIR}/prior%d_scale.nii.gz" \
+  -c 3 -y 1 \
   -w 0.3 \
-  -r '[0.4,1x1x1]' \
-  -g 0 -u 0 \
-  -o "${ATROPOS_PREFIX}"
+  -o "${WORK_DIR}/ants_atropos_"
 
 echo "Finished AtroposN4: $(date)"
-
-# Restore cropped posteriors to original native image grid
-if (( CROP_ENABLED == 1 )); then
-
-    echo "Restoring posteriors to original native space"
-
-    for i in 1 2 3; do
-
-        CROPPED_POSTERIOR="${CROP_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz"
-
-        NATIVE_POSTERIOR="${WORK_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz"
-
-        test -s "${CROPPED_POSTERIOR}"
-
-        antsApplyTransforms -d 3 \
-            -i "${CROPPED_POSTERIOR}" \
-            -r "${input_file_DN}" \
-            -o "${NATIVE_POSTERIOR}" \
-            -n NearestNeighbor \
-            -t identity \
-            --default-value 0
-
-        echo "Restored posterior ${i} to original matrix"
-
-    done
-
-fi
 
 # Verify that all required posterior images exist
 for i in 1 2 3; do
@@ -550,13 +357,3 @@ atlas=${WORK_DIR}/Final_segmentation_atlas_with_callosum.nii.gz
 echo "$age $supratentorial_tissue $supratentorial_csf $ventricles $cerebellum $cerebellum_csf $brainstem $brainstem_csf $left_thalamus $left_caudate $left_putamen $left_globus_pallidus $right_thalamus $right_caudate $right_putamen $right_globus_pallidus $posterior_callosum $mid_posterior_callosum $central_callosum $mid_anterior_callosum $anterior_callosum $icv" >> "$output_csv"
 
 echo "Volumes extracted and saved to $output_csv"
-
-
-
-
-
-
-
-
-
-
