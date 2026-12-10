@@ -214,7 +214,7 @@ sync
 
 # Conditionally downsample high-resolution images for N4-Atropos only.
 # Keep native-resolution registration, masks, atlas and volume extraction.
-ATROPOS_INPUT="${input_file_DN}"
+ATROPOS_INPUT="${input_file}"
 ATROPOS_MASK="${WORK_DIR}/native_brain_mask_dil.nii.gz"
 ATROPOS_PRIORS="${WORK_DIR}/prior%d_scale.nii.gz"
 ATROPOS_PREFIX="${WORK_DIR}/ants_atropos_"
@@ -222,24 +222,24 @@ RESAMPLE_ATROPOS=0
 
 # The KHULA 3T example was 1 mm isotropic (144 x 256 x 256).
 # Only downsample large images with no axis coarser than 1 mm.
-read -r DX DY DZ <<< "$(fslval "${input_file_DN}" pixdim1) $(fslval "${input_file_DN}" pixdim2) $(fslval "${input_file_DN}" pixdim3)"
-NX=$(fslval "${input_file_DN}" dim1)
-NY=$(fslval "${input_file_DN}" dim2)
-NZ=$(fslval "${input_file_DN}" dim3)
+read -r DX DY DZ <<< "$(fslval "${input_file}" pixdim1) $(fslval "${input_file}" pixdim2) $(fslval "${input_file}" pixdim3)"
+NX=$(fslval "${input_file}" dim1)
+NY=$(fslval "${input_file}" dim2)
+NZ=$(fslval "${input_file}" dim3)
 NVOX=$((NX * NY * NZ))
 echo "Native grid: ${NX} x ${NY} x ${NZ}; spacing: ${DX} x ${DY} x ${DZ} mm; voxels: ${NVOX}"
 
 if awk -v x="$DX" -v y="$DY" -v z="$DZ" -v n="$NVOX" \
     'BEGIN {exit !(n > 10000000 && x <= 1.000001 && y <= 1.000001 && z <= 1.000001 && (x < 0.999999 || y < 0.999999 || z < 0.999999))}'; then
     RESAMPLE_ATROPOS=1
-    ATROPOS_INPUT="${WORK_DIR}/DN_1mm.nii.gz"
+    ATROPOS_INPUT="${WORK_DIR}/input_1mm.nii.gz"
     ATROPOS_MASK="${WORK_DIR}/native_brain_mask_dil_1mm.nii.gz"
     ATROPOS_PRIORS="${WORK_DIR}/prior%d_scale_1mm.nii.gz"
     ATROPOS_PREFIX="${WORK_DIR}/ants_atropos_1mm_"
 
     echo "Downsampling N4-Atropos inputs to 1 mm isotropic"
     # Smooth before downsampling; add one voxel to avoid truncating the FOV.
-    ResampleImageBySpacing 3 "${input_file_DN}" "${ATROPOS_INPUT}" 1 1 1 1 1 0
+    ResampleImageBySpacing 3 "${input_file}" "${ATROPOS_INPUT}" 1 1 1 1 1 0
 
     # Use exactly the same physical grid for mask and probability priors.
     antsApplyTransforms -d 3 -i "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
