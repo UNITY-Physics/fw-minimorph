@@ -212,18 +212,96 @@ echo -e "\n --- Step 3: Segmenting images --- "
 fslmaths ${native_brain_mask} -dilM ${WORK_DIR}/native_brain_mask_dil.nii.gz
 sync
 
+# Conditionally downsample high-resolution images for N4-Atropos only.
+# Keep native-resolution registration, masks, atlas and volume extraction.
+ATROPOS_INPUT="${input_file_DN}"
+ATROPOS_MASK="${WORK_DIR}/native_brain_mask_dil.nii.gz"
+ATROPOS_PRIORS="${WORK_DIR}/prior%d_scale.nii.gz"
+ATROPOS_PREFIX="${WORK_DIR}/ants_atropos_"
+RESAMPLE_ATROPOS=0
+
+# The KHULA 3T example was 1 mm isotropic (144 x 256 x 256).
+# Only downsample large images with no axis coarser than 1 mm.
+read -r DX DY DZ <<< "$(fslval "${input_file_DN}" pixdim1) $(fslval "${input_file_DN}" pixdim2) $(fslval "${input_file_DN}" pixdim3)"
+NX=$(fslval "${input_file_DN}" dim1)
+NY=$(fslval "${input_file_DN}" dim2)
+NZ=$(fslval "${input_file_DN}" dim3)
+NVOX=$((NX * NY * NZ))
+echo "Native grid: ${NX} x ${NY} x ${NZ}; spacing: ${DX} x ${DY} x ${DZ} mm; voxels: ${NVOX}"
+
+if awk -v x="$DX" -v y="$DY" -v z="$DZ" -v n="$NVOX" \
+    'BEGIN {exit !(n > 10000000 && x <= 1.000001 && y <= 1.000001 && z <= 1.000001 && (x < 0.999999 || y < 0.999999 || z < 0.999999))}'; then
+    RESAMPLE_ATROPOS=1
+    ATROPOS_INPUT="${WORK_DIR}/DN_1mm.nii.gz"
+    ATROPOS_MASK="${WORK_DIR}/native_brain_mask_dil_1mm.nii.gz"
+    ATROPOS_PRIORS="${WORK_DIR}/prior%d_scale_1mm.nii.gz"
+    ATROPOS_PREFIX="${WORK_DIR}/ants_atropos_1mm_"
+
+    echo "Downsampling N4-Atropos inputs to 1 mm isotropic"
+    # Smooth before downsampling; add one voxel to avoid truncating the FOV.
+    ResampleImageBySpacing 3 "${input_file_DN}" "${ATROPOS_INPUT}" 1 1 1 1 1 0
+
+    # Use exactly the same physical grid for mask and probability priors.
+    antsApplyTransforms -d 3 -i "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
+        -r "${ATROPOS_INPUT}" -o "${ATROPOS_MASK}" -n NearestNeighbor -t identity
+    for i in 1 2 3; do
+        antsApplyTransforms -d 3 -i "${WORK_DIR}/prior${i}_scale.nii.gz" \
+            -r "${ATROPOS_INPUT}" -o "${WORK_DIR}/prior${i}_scale_1mm.nii.gz" \
+            -n Linear -t identity
+    done
+    echo "Atropos processing grid:"
+    fslinfo "${ATROPOS_INPUT}"
+else
+    echo "Keeping native-resolution N4-Atropos inputs"
+fi
+
+sync
 echo "Starting AtroposN4: $(date)"
 
 antsAtroposN4.sh -d 3 \
-  -a "${input_file_DN}" \
-  -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
-  -p "${WORK_DIR}/prior%d_scale.nii.gz" \
+  -a "${ATROPOS_INPUT}" \
+  -x "${ATROPOS_MASK}" \
+  -p "${ATROPOS_PRIORS}" \
   -c 3 -y 1 \
   -w 0.3 \
-  -m 3 \
-  -o "${WORK_DIR}/ants_atropos_"
+  -o "${ATROPOS_PREFIX}"
 
 echo "Finished AtroposN4: $(date)"
+
+# Restore continuous posteriors to the native grid BEFORE atlas construction.
+if [[ "$RESAMPLE_ATROPOS" == 1 ]]; then
+    echo "Returning Atropos posteriors to the native grid"
+    for i in 1 2 3; do
+        test -s "${ATROPOS_PREFIX}SegmentationPosteriors${i}.nii.gz"
+        antsApplyTransforms -d 3 \
+            -i "${ATROPOS_PREFIX}SegmentationPosteriors${i}.nii.gz" \
+            -r "${native_bet_image}" \
+            -o "${WORK_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz" \
+            -n Linear -t identity
+        fslmaths "${WORK_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz" \
+            -max 0 -min 1 -mas "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
+            "${WORK_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz"
+    done
+    # Linear interpolation near the mask boundary can reduce the posterior sum.
+    # Renormalize supported voxels; keep unsupported voxels at zero.
+    fslmaths "${WORK_DIR}/ants_atropos_SegmentationPosteriors1.nii.gz" \
+        -add "${WORK_DIR}/ants_atropos_SegmentationPosteriors2.nii.gz" \
+        -add "${WORK_DIR}/ants_atropos_SegmentationPosteriors3.nii.gz" \
+        -max 0.000001 "${WORK_DIR}/atropos_native_posterior_sum.nii.gz"
+    for i in 1 2 3; do
+        fslmaths "${WORK_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz" \
+            -div "${WORK_DIR}/atropos_native_posterior_sum.nii.gz" \
+            "${WORK_DIR}/ants_atropos_SegmentationPosteriors${i}.nii.gz"
+    done
+    # Also restore the hard segmentation for compatibility with existing work files.
+    test -s "${ATROPOS_PREFIX}Segmentation.nii.gz"
+    antsApplyTransforms -d 3 -i "${ATROPOS_PREFIX}Segmentation.nii.gz" \
+        -r "${native_bet_image}" -o "${WORK_DIR}/ants_atropos_Segmentation.nii.gz" \
+        -n NearestNeighbor -t identity
+    fslmaths "${WORK_DIR}/ants_atropos_Segmentation.nii.gz" \
+        -mas "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
+        "${WORK_DIR}/ants_atropos_Segmentation.nii.gz"
+fi
 
 # Verify that all required posterior images exist
 for i in 1 2 3; do
