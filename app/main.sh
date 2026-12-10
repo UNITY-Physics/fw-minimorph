@@ -215,11 +215,12 @@ sync
 echo "Starting AtroposN4: $(date)"
 
 antsAtroposN4.sh -d 3 \
-  -a "${input_file}" \
+  -a "${input_file_DN}" \
   -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
   -p "${WORK_DIR}/prior%d_scale.nii.gz" \
   -c 3 -y 1 \
-  -w 0.5 \
+  -w 0.3 \
+  -m 3 \
   -o "${WORK_DIR}/ants_atropos_"
 
 echo "Finished AtroposN4: $(date)"
