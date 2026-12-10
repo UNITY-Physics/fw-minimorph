@@ -219,7 +219,7 @@ antsAtroposN4.sh -d 3 \
   -x "${WORK_DIR}/native_brain_mask_dil.nii.gz" \
   -p "${WORK_DIR}/prior%d_scale.nii.gz" \
   -c 3 -y 1 \
-  -w 0.3 \
+  -w 0.5 \
   -o "${WORK_DIR}/ants_atropos_"
 
 echo "Finished AtroposN4: $(date)"
